@@ -1,214 +1,179 @@
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Calendar, Shield, MapPin, Check, Clock } from "lucide-react";
-import modelSedan from "@/assets/model-sedan.jpg";
-import modelSuv from "@/assets/model-suv.jpg";
-import modelCoupe from "@/assets/model-coupe.jpg";
-import { Link } from "react-router-dom";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { api, type ListingResponse, type Vehicle } from "@/lib/api";
+import { useAuth } from "@/lib/useAuth";
+import PageMeta from "@/components/PageMeta";
 
-const CarHire = () => {
-  const rentalFleet = [
-    {
-      name: "Toyota RAV4",
-      category: "Compact SUV",
-      image: modelCoupe,
-      dailyRate: "7,500",
-      weeklyRate: "45,000",
-      monthlyRate: "150,000",
-      features: ["5 Seats", "Automatic", "Air Conditioning", "GPS"],
-    },
-    {
-      name: "Mercedes-Benz E-Class",
-      category: "Luxury Sedan",
-      image: modelSedan,
-      dailyRate: "12,000",
-      weeklyRate: "75,000",
-      monthlyRate: "250,000",
-      features: ["5 Seats", "Automatic", "Premium Interior", "GPS"],
-    },
-    {
-      name: "Toyota Land Cruiser V8",
-      category: "Premium SUV",
-      image: modelSuv,
-      dailyRate: "15,000",
-      weeklyRate: "95,000",
-      monthlyRate: "320,000",
-      features: ["7 Seats", "4WD", "Luxury Package", "GPS"],
-    },
-  ];
+const money = (value: number, currency = "KES") => new Intl.NumberFormat("en-KE", {
+  style: "currency",
+  currency,
+  maximumFractionDigits: 0,
+}).format(value);
 
-  const benefits = [
-    {
-      icon: Calendar,
-      title: "Flexible Rental Periods",
-      description: "Daily, weekly, or monthly rental options to suit your needs",
-    },
-    {
-      icon: Shield,
-      title: "Fully Insured",
-      description: "Comprehensive insurance coverage included in all rentals",
-    },
-    {
-      icon: MapPin,
-      title: "Nationwide Service",
-      description: "Pick-up and drop-off available across major Kenyan cities",
-    },
-    {
-      icon: Clock,
-      title: "24/7 Support",
-      description: "Round-the-clock customer support and roadside assistance",
-    },
-  ];
+export default function CarHire() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = useAuth();
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [selectedId, setSelectedId] = useState(searchParams.get("vehicleId") ?? "");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api<ListingResponse>("/api/vehicles?kind=rental&limit=100", { signal: controller.signal })
+      .then((result) => {
+        setVehicles(result.items);
+        const queryId = searchParams.get("vehicleId");
+        if (queryId && result.items.some((vehicle) => vehicle.id === queryId)) setSelectedId(queryId);
+      })
+      .catch((reason: unknown) => {
+        if (reason instanceof Error && reason.name === "AbortError") return;
+        setError(reason instanceof Error ? reason.message : "Rental inventory could not be loaded.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [searchParams]);
+
+  const selectedVehicle = useMemo(() => vehicles.find((vehicle) => vehicle.id === selectedId) ?? null, [vehicles, selectedId]);
+
+  const chooseVehicle = (vehicle: Vehicle) => {
+    setSelectedId(vehicle.id);
+    setSearchParams({ vehicleId: vehicle.id });
+  };
 
   return (
     <div className="min-h-screen bg-background">
+      <PageMeta title="Car Hire & Leasing" description="Browse current car hire listings, compare rental rates, and request booking dates from Jolu Automobile." />
       <Navbar />
-      
-      {/* Hero Section */}
-      <section className="pt-32 pb-16 bg-gradient-to-b from-secondary to-background">
-        <div className="container mx-auto px-4 lg:px-8">
-          <div className="max-w-3xl mx-auto text-center animate-fade-in">
-            <h1 className="text-5xl md:text-6xl font-bold mb-6">
-              Car Hire & Leasing Services
-            </h1>
-            <p className="text-xl text-muted-foreground mb-8">
-              Flexible car rental solutions for business and leisure. Quality vehicles at competitive rates across Kenya.
-            </p>
-            <Button size="lg" asChild>
-              <Link to="/contact">Get a Quote</Link>
-            </Button>
+      <main className="pt-28">
+        <section className="bg-gradient-to-b from-secondary to-background py-14 md:py-20">
+          <div className="container mx-auto px-4 text-center lg:px-8">
+            <p className="text-sm font-semibold uppercase tracking-widest text-primary">Car hire and leasing</p>
+            <h1 className="mx-auto mt-3 max-w-4xl text-4xl font-bold md:text-6xl">The right vehicle for your time on the road</h1>
+            <p className="mx-auto mt-5 max-w-2xl text-lg text-muted-foreground">Review current hire vehicles and submit a booking request for your preferred dates.</p>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Benefits Section */}
-      <section className="py-16">
-        <div className="container mx-auto px-4 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {benefits.map((benefit, index) => (
-              <Card key={benefit.title} className="text-center animate-scale-in" style={{ animationDelay: `${index * 0.1}s` }}>
-                <CardHeader>
-                  <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-primary/10 mx-auto mb-4">
-                    <benefit.icon className="text-primary" size={24} />
-                  </div>
-                  <CardTitle className="text-lg">{benefit.title}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <CardDescription>{benefit.description}</CardDescription>
-                </CardContent>
-              </Card>
-            ))}
+        <section className="container mx-auto px-4 py-12 lg:px-8">
+          <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+            <div><h2 className="text-3xl font-bold">Available hire vehicles</h2><p className="mt-2 text-muted-foreground">Rates and availability are maintained by our team.</p></div>
+            {user && <Button variant="outline" asChild><Link to="/account">Track your booking requests</Link></Button>}
           </div>
-        </div>
-      </section>
-
-      {/* Rental Fleet */}
-      <section className="py-20 bg-secondary">
-        <div className="container mx-auto px-4 lg:px-8">
-          <div className="text-center mb-12">
-            <h2 className="text-4xl font-bold mb-4">Our Rental Fleet</h2>
-            <p className="text-muted-foreground text-lg">Choose from our diverse range of quality vehicles</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {rentalFleet.map((vehicle, index) => (
-              <Card key={vehicle.name} className="overflow-hidden animate-fade-in-up" style={{ animationDelay: `${index * 0.1}s` }}>
-                <div className="relative h-48 overflow-hidden">
-                  <img
-                    src={vehicle.image}
-                    alt={vehicle.name}
-                    className="w-full h-full object-cover hover:scale-110 transition-transform duration-500"
-                  />
-                </div>
-                <CardHeader>
-                  <CardTitle>{vehicle.name}</CardTitle>
-                  <CardDescription>{vehicle.category}</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <div className="flex justify-between">
-                      <span className="text-sm text-muted-foreground">Daily</span>
-                      <span className="font-semibold">KSh {vehicle.dailyRate}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-sm text-muted-foreground">Weekly</span>
-                      <span className="font-semibold">KSh {vehicle.weeklyRate}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-sm text-muted-foreground">Monthly</span>
-                      <span className="font-semibold">KSh {vehicle.monthlyRate}</span>
-                    </div>
-                  </div>
-                  
-                  <div className="pt-4 border-t space-y-2">
-                    {vehicle.features.map((feature) => (
-                      <div key={feature} className="flex items-center gap-2">
-                        <Check className="text-primary" size={16} />
-                        <span className="text-sm">{feature}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <Button className="w-full mt-4" asChild>
-                    <Link to="/contact">Book Now</Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Rental Process */}
-      <section className="py-20">
-        <div className="container mx-auto px-4 lg:px-8">
-          <div className="max-w-4xl mx-auto">
-            <h2 className="text-4xl font-bold text-center mb-12">How It Works</h2>
-            <div className="grid md:grid-cols-3 gap-8">
-              <div className="text-center">
-                <div className="w-16 h-16 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-2xl font-bold mx-auto mb-4">
-                  1
-                </div>
-                <h3 className="text-xl font-semibold mb-2">Choose Your Vehicle</h3>
-                <p className="text-muted-foreground">Select from our diverse fleet of quality vehicles</p>
-              </div>
-              <div className="text-center">
-                <div className="w-16 h-16 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-2xl font-bold mx-auto mb-4">
-                  2
-                </div>
-                <h3 className="text-xl font-semibold mb-2">Book & Confirm</h3>
-                <p className="text-muted-foreground">Complete booking with required documentation</p>
-              </div>
-              <div className="text-center">
-                <div className="w-16 h-16 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-2xl font-bold mx-auto mb-4">
-                  3
-                </div>
-                <h3 className="text-xl font-semibold mb-2">Pick Up & Drive</h3>
-                <p className="text-muted-foreground">Collect your vehicle and hit the road</p>
-              </div>
+          {loading && <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">{[1, 2, 3].map((item) => <div key={item} className="h-96 animate-pulse rounded-2xl bg-muted" />)}</div>}
+          {error && <p role="alert" className="rounded-lg bg-destructive/10 p-4 text-destructive">{error}</p>}
+          {!loading && !error && vehicles.length === 0 && (
+            <div className="rounded-2xl border border-dashed p-12 text-center">
+              <h3 className="text-xl font-semibold">No hire vehicles are currently listed</h3>
+              <p className="mt-2 text-muted-foreground">Contact our team to ask about upcoming availability.</p>
+              <Button asChild className="mt-5"><Link to="/contact">Contact Jolu Automobile</Link></Button>
             </div>
-          </div>
-        </div>
-      </section>
+          )}
+          {!loading && !error && vehicles.length > 0 && (
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {vehicles.map((vehicle) => (
+                <Card key={vehicle.id} className={`overflow-hidden ${selectedId === vehicle.id ? "ring-2 ring-primary" : ""}`}>
+                  <img src={vehicle.images[0]?.url ?? "/placeholder.svg"} alt={vehicle.images[0]?.altText || vehicle.title} className="h-56 w-full object-cover" loading="lazy" />
+                  <CardHeader>
+                    <CardDescription>{vehicle.year} · {vehicle.bodyType}</CardDescription>
+                    <CardTitle>{vehicle.title}</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <dl className="space-y-2 text-sm">
+                      {Object.entries(vehicle.rentalRates).map(([period, rate]) => <div key={period} className="flex justify-between"><dt className="capitalize text-muted-foreground">{period}</dt><dd className="font-semibold">{money(rate, vehicle.currency)}</dd></div>)}
+                    </dl>
+                    <Button className="w-full" variant={selectedId === vehicle.id ? "secondary" : "default"} onClick={() => chooseVehicle(vehicle)}>
+                      {selectedId === vehicle.id ? "Selected for booking" : "Request this vehicle"}
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
 
-      {/* CTA Section */}
-      <section className="py-20 bg-primary text-primary-foreground">
-        <div className="container mx-auto px-4 lg:px-8 text-center">
-          <h2 className="text-4xl font-bold mb-6">Ready to Rent?</h2>
-          <p className="text-xl mb-8 max-w-2xl mx-auto opacity-90">
-            Contact us today for a customized quote or to check vehicle availability
-          </p>
-          <Button size="lg" variant="secondary" asChild>
-            <Link to="/contact">Contact Us</Link>
-          </Button>
-        </div>
-      </section>
-
+          {selectedVehicle && (
+            <BookingForm
+              key={selectedVehicle.id}
+              vehicle={selectedVehicle}
+              user={user}
+              onClose={() => {
+                setSelectedId("");
+                setSearchParams({});
+              }}
+            />
+          )}
+        </section>
+      </main>
       <Footer />
     </div>
   );
-};
+}
 
-export default CarHire;
+function BookingForm({ vehicle, user, onClose }: { vehicle: Vehicle; user: ReturnType<typeof useAuth>["user"]; onClose: () => void }) {
+  const [name, setName] = useState(user?.fullName ?? "");
+  const [email, setEmail] = useState(user?.email ?? "");
+  const [phone, setPhone] = useState(user?.phone ?? "");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [notes, setNotes] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSubmitting(true);
+    setMessage("");
+    setError("");
+    try {
+      const result = await api<{ booking: { estimatedTotal: number; currency: string }; notificationEmail: string }>("/api/bookings", {
+        method: "POST",
+        body: { vehicleId: vehicle.id, name, email, phone, startDate, endDate, notes },
+      });
+      const estimate = money(result.booking.estimatedTotal, result.booking.currency);
+      setMessage(result.notificationEmail === "sent"
+        ? `Request saved. Estimated rental total: ${estimate}. Our team was notified.`
+        : `Request saved. Estimated rental total: ${estimate}. The team can review it in the administration dashboard.`);
+      setStartDate("");
+      setEndDate("");
+      setNotes("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Booking request could not be submitted.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Card className="mx-auto mt-10 max-w-3xl" id="booking-request">
+      <CardHeader>
+        <CardTitle>Request {vehicle.title}</CardTitle>
+        <CardDescription>Your request is subject to confirmation by Jolu Automobile. No payment is taken online.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={submit} className="grid gap-5 md:grid-cols-2">
+          <div className="space-y-2"><Label htmlFor="booking-name">Full name</Label><Input id="booking-name" required minLength={2} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></div>
+          <div className="space-y-2"><Label htmlFor="booking-email">Email address</Label><Input id="booking-email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></div>
+          <div className="space-y-2"><Label htmlFor="booking-phone">Phone number</Label><Input id="booking-phone" type="tel" required value={phone} onChange={(event) => setPhone(event.target.value)} /></div>
+          <div className="space-y-2"><Label htmlFor="booking-start">Pick-up date</Label><Input id="booking-start" type="date" min={new Date().toISOString().slice(0, 10)} required value={startDate} onChange={(event) => setStartDate(event.target.value)} /></div>
+          <div className="space-y-2"><Label htmlFor="booking-end">Return date</Label><Input id="booking-end" type="date" min={startDate || new Date().toISOString().slice(0, 10)} required value={endDate} onChange={(event) => setEndDate(event.target.value)} /></div>
+          <div className="space-y-2 md:col-span-2"><Label htmlFor="booking-notes">Additional details (optional)</Label><Textarea id="booking-notes" maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} /></div>
+          {message && <p role="status" className="text-sm text-primary md:col-span-2">{message}</p>}
+          {error && <p role="alert" className="text-sm text-destructive md:col-span-2">{error}</p>}
+          <div className="flex flex-wrap gap-3 md:col-span-2">
+            <Button disabled={submitting}>{submitting ? "Submitting…" : "Submit booking request"}</Button>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}

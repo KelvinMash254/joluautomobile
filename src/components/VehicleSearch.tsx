@@ -4,17 +4,19 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Search } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 const VehicleSearch = () => {
   const [searchQuery, setSearchQuery] = useState("");
+  const navigate = useNavigate();
 
   const bodyTypes = [
-    { image: "/bodytypes/sedan.jpg", name: "Sedan", description: "4-door comfort", link: "/models?type=sedan" },
-    { image: "/bodytypes/coupe.jpg", name: "Coupe", description: "2-door style", link: "/models?type=coupe" },
-    { image: "/bodytypes/suv.jpg", name: "SUV", description: "Versatile power", link: "/models?type=suv" },
-    { image: "/bodytypes/cabriolet.jpg", name: "Cabriolet", description: "Open-top freedom", link: "/models?type=cabriolet" },
-    { image: "/bodytypes/pickup.jpg", name: "Pickup", description: "Heavy duty", link: "/models?type=pickup" },
-    { image: "/bodytypes/van.jpg", name: "Van", description: "Family space", link: "/models?type=van" },
+    { image: "/bodytypes/sedan.jpg", name: "Sedan", description: "4-door comfort", link: "/models?bodyType=sedan" },
+    { image: "/bodytypes/coupe.jpg", name: "Coupe", description: "2-door style", link: "/models?bodyType=coupe" },
+    { image: "/bodytypes/suv.jpg", name: "SUV", description: "Versatile power", link: "/models?bodyType=suv" },
+    { image: "/bodytypes/cabriolet.jpg", name: "Cabriolet", description: "Open-top freedom", link: "/models?bodyType=cabriolet" },
+    { image: "/bodytypes/pickup.jpg", name: "Pickup", description: "Heavy duty", link: "/models?bodyType=pickup" },
+    { image: "/bodytypes/van.jpg", name: "Van", description: "Family space", link: "/models?bodyType=van" },
   ];
 
   const brands = [
@@ -56,19 +58,27 @@ const VehicleSearch = () => {
           {/* --- TAB 1: SEARCH BY NAME --- */}
           <TabsContent value="name">
             <div className="max-w-2xl mx-auto animate-fade-in-up">
-              <div className="relative">
+              <form
+                className="relative"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const query = searchQuery.trim();
+                  navigate(query ? `/models?q=${encodeURIComponent(query)}` : "/models");
+                }}
+              >
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" size={20} />
                 <Input
                   type="text"
                   placeholder="Search any vehicle name..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label="Search vehicles by name"
                   className="pl-12 pr-32 py-6 text-lg border-2 focus:border-primary"
                 />
-                <Button className="absolute right-2 top-1/2 -translate-y-1/2" size="lg">
+                <Button type="submit" className="absolute right-2 top-1/2 -translate-y-1/2" size="lg">
                   Search
                 </Button>
-              </div>
+              </form>
             </div>
           </TabsContent>
 
@@ -80,7 +90,7 @@ const VehicleSearch = () => {
               {brands.map((brand, index) => (
                 <Link
                   key={brand.name}
-                  to={`/models?brand=${encodeURIComponent(brand.name)}`}
+                  to={`/models?make=${encodeURIComponent(brand.name)}`}
                   className="bg-card border-2 border-border px-4 py-3 rounded-lg hover:border-primary hover:bg-primary/5 transition-all text-center flex flex-col items-center gap-2 animate-fade-in-up"
                   style={{ animationDelay: `${index * 0.04}s` }}
                 >

@@ -3,11 +3,27 @@ import { Link, useLocation } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import joluLogo from "@/assets/jolu-logo.png";
+import { useAuth } from "@/lib/useAuth";
+import { toast } from "sonner";
 
 const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const location = useLocation();
+  const { user, signOut } = useAuth();
+
+  useEffect(() => {
+    setIsMobileMenuOpen(false);
+  }, [location.pathname]);
+
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+      toast.success("You have signed out.");
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Sign-out could not be completed.");
+    }
+  };
 
   useEffect(() => {
     const handleScroll = () => {
@@ -73,6 +89,17 @@ const Navbar = () => {
             <Button variant="outline" asChild>
               <Link to="/contact">Book Test Drive</Link>
             </Button>
+            {user ? (
+              <>
+                <Button variant="ghost" asChild><Link to="/account">My account</Link></Button>
+                {(user.role === "admin" || user.role === "manager") && (
+                  <Button variant="ghost" asChild><Link to="/admin">Admin</Link></Button>
+                )}
+                <Button variant="ghost" onClick={handleSignOut}>Sign out</Button>
+              </>
+            ) : (
+              <Button variant="ghost" asChild><Link to="/login">Sign in</Link></Button>
+            )}
           </div>
 
           {/* Mobile Menu Button */}
@@ -80,6 +107,8 @@ const Navbar = () => {
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
             className="md:hidden p-2 text-foreground hover:text-primary transition-colors"
             aria-label="Toggle menu"
+            aria-expanded={isMobileMenuOpen}
+            aria-controls="mobile-navigation"
           >
             {isMobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
           </button>
@@ -87,7 +116,7 @@ const Navbar = () => {
 
         {/* Mobile Menu */}
         {isMobileMenuOpen && (
-          <div className="md:hidden absolute top-20 left-0 right-0 bg-background/98 backdrop-blur-md shadow-xl border-t animate-fade-in">
+          <div id="mobile-navigation" className="md:hidden absolute top-20 left-0 right-0 bg-background/98 backdrop-blur-md shadow-xl border-t animate-fade-in">
             <div className="container mx-auto px-4 py-6 space-y-4">
               {navLinks.map((link) => (
                 <Link
@@ -109,6 +138,23 @@ const Navbar = () => {
                     Book Test Drive
                   </Link>
                 </Button>
+                {user ? (
+                  <>
+                    <Button variant="ghost" className="w-full" asChild>
+                      <Link to="/account" onClick={() => setIsMobileMenuOpen(false)}>My account</Link>
+                    </Button>
+                    {(user.role === "admin" || user.role === "manager") && (
+                      <Button variant="ghost" className="w-full" asChild>
+                        <Link to="/admin" onClick={() => setIsMobileMenuOpen(false)}>Administration</Link>
+                      </Button>
+                    )}
+                    <Button variant="ghost" className="w-full" onClick={handleSignOut}>Sign out</Button>
+                  </>
+                ) : (
+                  <Button variant="ghost" className="w-full" asChild>
+                    <Link to="/login" onClick={() => setIsMobileMenuOpen(false)}>Sign in</Link>
+                  </Button>
+                )}
               </div>
             </div>
           </div>

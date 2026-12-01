@@ -1,318 +1,117 @@
+import { useEffect, useState } from "react";
+import { ArrowRight, CarFront, ShieldCheck, WalletCards } from "lucide-react";
+import { Link } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import Hero from "@/components/Hero";
-import ModelCard from "@/components/ModelCard";
 import VehicleSearch from "@/components/VehicleSearch";
+import VehicleListingCard from "@/components/VehicleListingCard";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Link } from "react-router-dom";
-import { Shield, Zap, Award, ArrowRight, Check } from "lucide-react";
-import modelSedan from "@/assets/model-sedan.jpg";
-import modelSuv from "@/assets/model-suv.jpg";
-import modelCoupe from "@/assets/model-coupe.jpg";
+import { api, type ListingResponse, type Vehicle } from "@/lib/api";
+import PageMeta from "@/components/PageMeta";
 
-const Index = () => {
-  const models = [
-    {
-      name: "Toyota Land Cruiser V8",
-      tagline: "Legendary Off-Road Power",
-      image: modelSuv,
-      specs: {
-        power: "381 HP",
-        speed: "6.7s",
-        range: "700 km",
-      },
-      link: "/models/land-cruiser",
-    },
-    {
-      name: "Mercedes-Benz E-Class",
-      tagline: "Executive Luxury",
-      image: modelSedan,
-      specs: {
-        power: "255 HP",
-        speed: "6.3s",
-        range: "850 km",
-      },
-      link: "/models/e-class",
-    },
-    {
-      name: "Toyota RAV4",
-      tagline: "Urban Adventure SUV",
-      image: modelCoupe,
-      specs: {
-        power: "203 HP",
-        speed: "8.4s",
-        range: "750 km",
-      },
-      link: "/models/rav4",
-    },
-  ];
+const services = [
+  {
+    icon: CarFront,
+    title: "Current inventory",
+    description: "Browse new and pre-owned vehicles that are published in the Jolu Automobile inventory.",
+    href: "/models",
+    action: "Browse vehicles",
+  },
+  {
+    icon: WalletCards,
+    title: "Car hire",
+    description: "Review available hire vehicles, rental rates, and submit a request for your dates.",
+    href: "/car-hire",
+    action: "View hire options",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Personal assistance",
+    description: "Send a vehicle enquiry or request a quotation from the Jolu Automobile team.",
+    href: "/contact",
+    action: "Contact us",
+  },
+];
 
-  const features = [
-    {
-      icon: Zap,
-      title: "Wide Selection",
-      description:
-        "From brand new vehicles to quality-inspected used cars, find the perfect match for your needs and budget.",
-    },
-    {
-      icon: Shield,
-      title: "Quality Assured",
-      description:
-        "Every vehicle undergoes thorough inspection and comes with comprehensive warranty options for peace of mind.",
-    },
-    {
-      icon: Award,
-      title: "Flexible Solutions",
-      description:
-        "Car hire options with competitive rates, ideal for both short-term rentals and long-term leasing.",
-    },
-  ];
+export default function Index() {
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const additionalServices = [
-    {
-      title: "Import Facilitation",
-      description: "Professional assistance with vehicle importation, handling customs, compliance, and logistics.",
-    },
-    {
-      title: "Genuine Spare Parts",
-      description: "Access to authentic spare parts and accessories for all major vehicle brands.",
-    },
-  ];
-
-  const benefits = [
-    "New and quality used vehicles",
-    "Comprehensive vehicle inspection",
-    "Flexible financing options",
-    "Car hire with competitive rates",
-    "After-sales support & service",
-    "Trade-in & vehicle exchange",
-  ];
+  useEffect(() => {
+    const controller = new AbortController();
+    api<ListingResponse>("/api/vehicles?limit=3&sort=newest", { signal: controller.signal })
+      .then((result) => setVehicles(result.items))
+      .catch((reason: unknown) => {
+        if (!(reason instanceof Error) || reason.name !== "AbortError") {
+          setError(reason instanceof Error ? reason.message : "Featured inventory could not be loaded.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
 
   return (
     <div className="min-h-screen bg-background">
+      <PageMeta title="Vehicles, Car Hire & Leasing in Kenya" description="Browse available vehicles, used cars, and car hire services from Jolu Automobile in Kenya." />
       <Navbar />
       <Hero />
-
-      {/* Vehicle Search Section */}
       <VehicleSearch />
 
-      {/* Services Overview */}
-      <section className="py-20 bg-background">
-        <div className="container mx-auto px-4 lg:px-8">
-          <div className="text-center mb-16 animate-fade-in">
-            <span className="text-primary font-semibold text-sm uppercase tracking-wider">
-              Our Services
-            </span>
-            <h2 className="text-4xl md:text-5xl font-bold mt-2 mb-4">
-              Complete Automotive Solutions
-            </h2>
-            <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
-              From brand new vehicles to quality used cars and flexible hire options
-            </p>
+      <section className="container mx-auto px-4 py-16 lg:px-8">
+        <div className="mb-9 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-widest text-primary">Current inventory</p>
+            <h2 className="mt-2 text-3xl font-bold md:text-4xl">Featured vehicles</h2>
           </div>
-
-          <div className="grid md:grid-cols-3 gap-8 mb-16">
-            <Card className="text-center hover:shadow-xl transition-all duration-300 hover:-translate-y-2">
-              <CardHeader>
-                <CardTitle className="text-2xl">New Cars</CardTitle>
-                <CardDescription>Latest models with full warranty</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="text-muted-foreground mb-6">
-                  Browse our collection of brand new vehicles from trusted manufacturers
-                </p>
-                <Button asChild className="w-full">
-                  <Link to="/models">View New Cars</Link>
-                </Button>
-              </CardContent>
-            </Card>
-
-            <Card className="text-center hover:shadow-xl transition-all duration-300 hover:-translate-y-2">
-              <CardHeader>
-                <CardTitle className="text-2xl">Used Cars</CardTitle>
-                <CardDescription>Certified pre-owned vehicles</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="text-muted-foreground mb-6">
-                  Quality inspected used cars with comprehensive warranty options
-                </p>
-                <Button asChild className="w-full">
-                  <Link to="/used-cars">View Used Cars</Link>
-                </Button>
-              </CardContent>
-            </Card>
-
-            <Card className="text-center hover:shadow-xl transition-all duration-300 hover:-translate-y-2">
-              <CardHeader>
-                <CardTitle className="text-2xl">Car Hire</CardTitle>
-                <CardDescription>Flexible rental solutions</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="text-muted-foreground mb-6">
-                  Daily, weekly, or monthly rentals with competitive rates
-                </p>
-                <Button asChild className="w-full">
-                  <Link to="/car-hire">View Hire Options</Link>
-                </Button>
-              </CardContent>
-            </Card>
-          </div>
-
-          <div className="text-center mb-16 animate-fade-in">
-            <h3 className="text-3xl font-bold mt-2 mb-4">
-              Featured New Vehicles
-            </h3>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 animate-fade-in-up">
-            {models.map((model, index) => (
-              <div key={model.name} style={{ animationDelay: `${index * 0.1}s` }}>
-                <ModelCard {...model} />
-              </div>
-            ))}
-          </div>
-
-          <div className="text-center mt-12">
-            <Button size="lg" variant="outline" asChild className="group">
-              <Link to="/models">
-                View All Models
-                <ArrowRight className="ml-2 group-hover:translate-x-1 transition-transform" />
-              </Link>
-            </Button>
-          </div>
+          <Button variant="outline" asChild><Link to="/models">Browse all listings <ArrowRight className="ml-2" size={16} /></Link></Button>
         </div>
+        {loading && <div className="grid gap-6 md:grid-cols-3">{[1, 2, 3].map((item) => <div key={item} className="h-96 animate-pulse rounded-2xl bg-muted" />)}</div>}
+        {error && <p role="alert" className="rounded-lg bg-destructive/10 p-4 text-destructive">{error}</p>}
+        {!loading && !error && vehicles.length === 0 && (
+          <div className="rounded-2xl border border-dashed p-10 text-center">
+            <h3 className="text-xl font-semibold">Inventory is being updated</h3>
+            <p className="mt-2 text-muted-foreground">Contact our team for current availability or check back soon.</p>
+            <Button asChild className="mt-5"><Link to="/contact">Make an enquiry</Link></Button>
+          </div>
+        )}
+        {!loading && !error && vehicles.length > 0 && (
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {vehicles.map((vehicle) => <VehicleListingCard key={vehicle.id} vehicle={vehicle} />)}
+          </div>
+        )}
       </section>
 
-      {/* Why Choose Jolu */}
-      <section className="py-20 bg-secondary">
+      <section className="bg-secondary py-16">
         <div className="container mx-auto px-4 lg:px-8">
-          <div className="text-center mb-16">
-            <span className="text-primary font-semibold text-sm uppercase tracking-wider">
-              Why Choose Jolu
-            </span>
-            <h2 className="text-4xl md:text-5xl font-bold mt-2 mb-4 text-secondary-foreground">
-              Your Trusted Automotive Partner
-            </h2>
+          <div className="mx-auto mb-10 max-w-2xl text-center">
+            <p className="text-sm font-semibold uppercase tracking-widest text-primary">How we can help</p>
+            <h2 className="mt-2 text-3xl font-bold text-secondary-foreground md:text-4xl">Straightforward automotive services</h2>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-16">
-            {features.map((feature, index) => (
-              <div
-                key={feature.title}
-                className="text-center p-8 rounded-2xl bg-background hover:shadow-xl transition-all duration-300 hover:-translate-y-2 animate-scale-in"
-                style={{ animationDelay: `${index * 0.15}s` }}
-              >
-                <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 mb-6">
-                  <feature.icon className="text-primary" size={32} />
-                </div>
-                <h3 className="text-xl font-bold mb-3">{feature.title}</h3>
-                <p className="text-muted-foreground">{feature.description}</p>
-              </div>
-            ))}
-          </div>
-
-          <div className="bg-background rounded-2xl p-8 md:p-12 shadow-xl">
-            <div className="grid md:grid-cols-2 gap-8 items-center">
-              <div>
-                <h3 className="text-3xl font-bold mb-6">Why Choose Jolu Automobile</h3>
-                <div className="space-y-4">
-                  {benefits.map((benefit) => (
-                    <div key={benefit} className="flex items-start space-x-3">
-                      <div className="flex-shrink-0 w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center mt-0.5">
-                        <Check className="text-primary" size={14} />
-                      </div>
-                      <span className="text-foreground">{benefit}</span>
-                    </div>
-                  ))}
-                </div>
-                <Button size="lg" className="mt-8" asChild>
-                  <Link to="/contact">Schedule Test Drive</Link>
-                </Button>
-              </div>
-              <div className="relative h-64 md:h-full min-h-[300px] rounded-xl overflow-hidden">
-                <img
-                  src={modelSedan}
-                  alt="Premium Jolu Experience"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Additional Services */}
-      <section className="py-20 bg-background">
-        <div className="container mx-auto px-4 lg:px-8">
-          <div className="text-center mb-16">
-            <span className="text-primary font-semibold text-sm uppercase tracking-wider">
-              Additional Services
-            </span>
-            <h2 className="text-4xl md:text-5xl font-bold mt-2 mb-4">
-              Comprehensive Automotive Solutions
-            </h2>
-            <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
-              Beyond buying and leasing, we offer specialized services to support all your vehicle needs
-            </p>
-          </div>
-
-          <div className="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto">
-            {additionalServices.map((service, index) => (
-              <Card
-                key={service.title}
-                className="text-center hover:shadow-xl transition-all duration-300 hover:-translate-y-2"
-                style={{ animationDelay: `${index * 0.1}s` }}
-              >
-                <CardHeader>
-                  <CardTitle className="text-2xl">{service.title}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-muted-foreground text-lg">{service.description}</p>
-                  <Button asChild className="mt-6 w-full">
-                    <Link to="/contact">Learn More</Link>
-                  </Button>
-                </CardContent>
-              </Card>
+          <div className="grid gap-6 md:grid-cols-3">
+            {services.map((service) => (
+              <article key={service.title} className="rounded-2xl border border-border/50 bg-background p-6">
+                <service.icon className="text-primary" size={28} aria-hidden="true" />
+                <h3 className="mt-5 text-xl font-bold">{service.title}</h3>
+                <p className="mt-2 min-h-12 text-sm leading-6 text-muted-foreground">{service.description}</p>
+                <Link to={service.href} className="mt-5 inline-flex items-center font-semibold text-primary hover:underline">
+                  {service.action}<ArrowRight className="ml-2" size={16} />
+                </Link>
+              </article>
             ))}
           </div>
         </div>
       </section>
 
-      {/* CTA Section */}
-      <section className="py-20 bg-primary text-primary-foreground">
-        <div className="container mx-auto px-4 lg:px-8 text-center">
-          <h2 className="text-4xl md:text-5xl font-bold mb-6">
-            Ready to Experience Jolu?
-          </h2>
-          <p className="text-xl mb-8 max-w-2xl mx-auto opacity-90">
-            Visit our showroom or book a test drive today. Experience quality vehicles and 
-            exceptional service across Kenya.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Button
-              size="lg"
-              variant="secondary"
-              asChild
-              className="text-lg px-8 py-6"
-            >
-              <Link to="/contact">Book Test Drive</Link>
-            </Button>
-            <Button
-              size="lg"
-              variant="outline"
-              asChild
-              className="text-lg px-8 py-6 border-white text-white hover:bg-white hover:text-primary"
-            >
-              <Link to="/models">Browse Vehicles</Link>
-            </Button>
-          </div>
-        </div>
+      <section className="container mx-auto px-4 py-16 text-center lg:px-8">
+        <h2 className="text-3xl font-bold">Talk to Jolu Automobile</h2>
+        <p className="mx-auto mt-3 max-w-2xl text-muted-foreground">Send your requirements and our team will follow up using the contact details you provide.</p>
+        <Button size="lg" asChild className="mt-6"><Link to="/contact">Contact our team</Link></Button>
       </section>
-
       <Footer />
     </div>
   );
-};
-
-export default Index;
+}

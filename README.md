@@ -1,73 +1,71 @@
-# Welcome to your Lovable project
+# Jolu Automobile
 
-## Project info
+Jolu Automobile is a React/Vite customer website with a same-origin Node.js API and a persistent SQLite database. Inventory and customer requests are created through the admin tools; the application does not seed fictional vehicles or silently substitute demo records.
 
-**URL**: https://lovable.dev/projects/5f9ebab7-00c7-401b-af09-5b6811e932b2
+## Requirements
 
-## How can I edit this code?
+- Node.js 26 LTS or newer.
+- npm.
 
-There are several ways of editing your application.
+## Local development
 
-**Use Lovable**
-
-Simply visit the [Lovable Project](https://lovable.dev/projects/5f9ebab7-00c7-401b-af09-5b6811e932b2) and start prompting.
-
-Changes made via Lovable will be committed automatically to this repo.
-
-**Use your preferred IDE**
-
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
-
-```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
+```powershell
+Copy-Item .env.example .env
+npm ci
+npm run db:migrate
 npm run dev
 ```
 
-**Edit a file directly in GitHub**
+Open `http://127.0.0.1:8080`. The development script starts the Vite website and API together. SQLite data is stored in `data/jolu.sqlite`; uploaded images are stored in `uploads/`. Both paths are ignored by Git.
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+Create the first administrator using credentials supplied in the environment. For a local setup, enter `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and optionally `ADMIN_NAME` in `.env`, then run:
 
-**Use GitHub Codespaces**
+```powershell
+npm run admin:create
+```
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+Remove `ADMIN_PASSWORD` from `.env` after account creation. The command refuses to overwrite an existing account. Customer registration is available through the website; only an administrator can grant staff roles.
 
-## What technologies are used for this project?
+## Email configuration
 
-This project is built with:
+Contact requests, bookings, and quotations are stored whether email is configured or not. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and `NOTIFICATION_EMAIL` to deliver notifications. Password reset links are sent to the requesting account and are unavailable until SMTP host and sender are configured. Never commit `.env`.
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+## Commands
 
-## How can I deploy this project?
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start website and API for local development |
+| `npm run db:migrate` | Apply pending SQLite migrations |
+| `npm run admin:create` | Create the initial administrator |
+| `npm run lint` | Run ESLint |
+| `npm run typecheck` | Type-check the React application |
+| `npm test` | Run API and persistence tests |
+| `npm run build` | Type-check and create the production frontend |
+| `npm start` | Serve the built frontend and API |
 
-Simply open [Lovable](https://lovable.dev/projects/5f9ebab7-00c7-401b-af09-5b6811e932b2) and click on Share -> Publish.
+The API is available under `/api`. Public inventory uses `GET /api/vehicles`; customer workflows include `/api/auth/*`, `/api/enquiries`, `/api/bookings`, `/api/configurations`, and `/api/quotes`. Staff endpoints are under `/api/admin/*` and enforce role permissions on the server.
 
-## Can I connect a custom domain to my Lovable project?
+## Project guides
 
-Yes, you can!
+- [VS Code setup and local development](docs/LOCAL-DEVELOPMENT.md)
+- [Customer and administrator manual-testing checklist](docs/MANUAL-TESTING.md)
+- [Business information and verified inventory required](docs/BUSINESS-INPUTS.md)
+- [Production deployment checklist](docs/PRODUCTION-CHECKLIST.md)
+- [API reference](docs/API.md)
 
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
+## Production deployment
 
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+1. Use Node.js 26 or newer and install with `npm ci`.
+2. Set `NODE_ENV=production`, `APP_ORIGIN` to the public HTTPS origin, `DATABASE_PATH` to durable storage, and `UPLOADS_PATH` to durable storage. Set mail variables if notifications and password recovery are required.
+3. Run `npm run db:migrate`, create an administrator through the one-time setup command, and then run `npm run build`.
+4. Run `npm start` behind a TLS-terminating reverse proxy. The API binds to `127.0.0.1`; do not expose its port directly to the Internet.
+5. Persist and back up the database and `uploads/` together. Stop the application or use SQLite's online backup API before copying a live database. Restrict write access to the application data directory.
+
+Use a process supervisor and health-check `GET /api/health`. Keep database and image storage on durable volumes; ephemeral container filesystems are not suitable for production data.
+
+## Operational notes
+
+- The database is created and migrated locally; there is no remote database account or external service configured.
+- The default vehicle inventory and configurator options are empty by design. Staff must enter verified business inventory and prices in the admin area.
+- Email delivery requires the dealership's SMTP credentials. No payment processing or confirmed/paid booking flow is configured.
+- Production HTTPS, domain, DNS, SMTP credentials, and deployment infrastructure must be supplied by the operator.

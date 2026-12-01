@@ -7,29 +7,29 @@ const Hero = () => {
   const quickActions = [
     {
       icon: Car,
-      title: "Browse Inventory",
-      description: "View our collection",
+      title: "Browse vehicles",
+      description: "Explore current listings",
       link: "/models",
       color: "from-primary/90 to-primary"
     },
     {
       icon: Calendar,
-      title: "Test Drive",
-      description: "Schedule today",
-      link: "/contact",
+      title: "Car hire",
+      description: "See available vehicles",
+      link: "/car-hire",
       color: "from-secondary/90 to-secondary"
     },
     {
       icon: Banknote,
-      title: "Sell Your Car",
-      description: "Get best value",
+      title: "Request a quote",
+      description: "Talk to our team",
       link: "/contact",
       color: "from-primary/90 to-primary"
     },
     {
       icon: Tag,
-      title: "View Specials",
-      description: "Latest deals",
+      title: "Used vehicles",
+      description: "Browse pre-owned listings",
       link: "/used-cars",
       color: "from-secondary/90 to-secondary"
     }
@@ -55,7 +55,7 @@ const Hero = () => {
           <div className="inline-flex items-center space-x-2 bg-primary/20 backdrop-blur-sm border border-primary/30 rounded-full px-5 py-2.5">
             <span className="w-2 h-2 bg-primary rounded-full animate-pulse" />
             <span className="text-sm font-semibold text-white">
-              Kenya's Premier Automobile Destination
+              Jolu Automobile · Kenya
             </span>
           </div>
 
@@ -63,13 +63,12 @@ const Hero = () => {
           <h1 className="text-5xl md:text-7xl lg:text-8xl font-bold text-white leading-tight">
             Drive Your
             <br />
-            <span className="text-primary">Dream Car Today</span>
+            <span className="text-primary">Your Next Journey</span>
           </h1>
 
           {/* Subheadline */}
           <p className="text-xl md:text-2xl text-gray-200 max-w-2xl leading-relaxed">
-            New cars, quality used vehicles, flexible car hire, and import facilitation. 
-            Your complete automotive solution in Kenya.
+            Explore current vehicle listings, pre-owned cars, and car hire options. Contact our team for availability and quotations.
           </p>
 
           {/* Main CTA */}
