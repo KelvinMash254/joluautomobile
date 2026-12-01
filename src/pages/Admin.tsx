@@ -30,12 +30,26 @@ interface UserRecord {
   createdAt: string;
 }
 
+interface AdminPagination {
+  page: number;
+  pageSize: number;
+  total: number;
+  pages: number;
+}
+
+type AdminPageKey = "enquiries" | "bookings" | "quotes" | "users";
+type AdminPageSettings = Record<AdminPageKey, Pick<AdminPagination, "page" | "pageSize">>;
+type AdminPaginationState = Record<AdminPageKey, AdminPagination>;
+
 interface AdminData {
   summary: { vehicles: number; enquiries: number; bookings: number; quotes: number; customers: number };
+  recentEnquiries: Enquiry[];
+  recentBookings: Booking[];
   vehicles: Vehicle[];
   enquiries: Enquiry[];
   bookings: Booking[];
   quotes: QuoteRequest[];
+  pagination: AdminPaginationState;
   options: ConfigurationOption[];
   content: Array<{ content_key: string; content_value: string; updated_at: string }>;
   users: UserRecord[];
@@ -53,12 +67,30 @@ const tabs: Array<{ id: AdminTab; label: string }> = [
 ];
 
 const emptySummary = { vehicles: 0, enquiries: 0, bookings: 0, quotes: 0, customers: 0 };
+const emptyPagination = { page: 1, pageSize: 25, total: 0, pages: 0 };
+const initialPageSettings: AdminPageSettings = {
+  enquiries: { page: 1, pageSize: 25 },
+  bookings: { page: 1, pageSize: 25 },
+  quotes: { page: 1, pageSize: 25 },
+  users: { page: 1, pageSize: 25 },
+};
 
 export default function Admin() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [pageSettings, setPageSettings] = useState<AdminPageSettings>(initialPageSettings);
   const [data, setData] = useState<AdminData>({
-    summary: emptySummary, vehicles: [], enquiries: [], bookings: [], quotes: [], options: [], content: [], users: [],
+    summary: emptySummary,
+    recentEnquiries: [],
+    recentBookings: [],
+    vehicles: [],
+    enquiries: [],
+    bookings: [],
+    quotes: [],
+    pagination: { enquiries: emptyPagination, bookings: emptyPagination, quotes: emptyPagination, users: emptyPagination },
+    options: [],
+    content: [],
+    users: [],
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -67,22 +99,34 @@ export default function Admin() {
     setLoading(true);
     setError("");
     try {
+      const pageQuery = (key: AdminPageKey) => {
+        const settings = pageSettings[key];
+        return `?page=${settings.page}&limit=${settings.pageSize}`;
+      };
       const [dashboard, inventory, enquiries, bookings, quotes, options, content, users] = await Promise.all([
-        api<{ summary: AdminData["summary"] }>("/api/admin/dashboard"),
+        api<{ summary: AdminData["summary"]; recentEnquiries: Enquiry[]; recentBookings: Booking[] }>("/api/admin/dashboard"),
         api<ListingResponse>("/api/admin/vehicles?limit=100"),
-        api<{ items: Enquiry[] }>("/api/admin/enquiries"),
-        api<{ items: Booking[] }>("/api/admin/bookings"),
-        api<{ items: QuoteRequest[] }>("/api/admin/quotes"),
+        api<{ items: Enquiry[]; pagination: AdminPagination }>(`/api/admin/enquiries${pageQuery("enquiries")}`),
+        api<{ items: Booking[]; pagination: AdminPagination }>(`/api/admin/bookings${pageQuery("bookings")}`),
+        api<{ items: QuoteRequest[]; pagination: AdminPagination }>(`/api/admin/quotes${pageQuery("quotes")}`),
         api<{ items: ConfigurationOption[] }>("/api/admin/configuration-options"),
         api<{ items: AdminData["content"] }>("/api/admin/content"),
-        api<{ items: UserRecord[] }>("/api/admin/users"),
+        api<{ items: UserRecord[]; pagination: AdminPagination }>(`/api/admin/users${pageQuery("users")}`),
       ]);
       setData({
         summary: dashboard.summary,
+        recentEnquiries: dashboard.recentEnquiries,
+        recentBookings: dashboard.recentBookings,
         vehicles: inventory.items,
         enquiries: enquiries.items,
         bookings: bookings.items,
         quotes: quotes.items,
+        pagination: {
+          enquiries: enquiries.pagination,
+          bookings: bookings.pagination,
+          quotes: quotes.pagination,
+          users: users.pagination,
+        },
         options: options.items,
         content: content.items,
         users: users.items,
@@ -92,9 +136,16 @@ export default function Admin() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [pageSettings]);
 
   useEffect(() => { void reload(); }, [reload]);
+
+  const changePage = (key: AdminPageKey, page: number) => {
+    setPageSettings((current) => ({ ...current, [key]: { ...current[key], page } }));
+  };
+  const changePageSize = (key: AdminPageKey, pageSize: number) => {
+    setPageSettings((current) => ({ ...current, [key]: { page: 1, pageSize } }));
+  };
 
   const runAction = async (action: () => Promise<unknown>): Promise<boolean> => {
     setError("");
@@ -135,7 +186,7 @@ export default function Admin() {
 
         {error && <p role="alert" className="mb-6 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-destructive">{error}</p>}
         {loading && <div className="h-52 animate-pulse rounded-2xl bg-muted" />}
-        {!loading && activeTab === "overview" && <Overview summary={data.summary} enquiries={data.enquiries.slice(0, 5)} bookings={data.bookings.slice(0, 5)} />}
+        {!loading && activeTab === "overview" && <Overview summary={data.summary} enquiries={data.recentEnquiries} bookings={data.recentBookings} />}
         {!loading && activeTab === "inventory" && (
           <section className="space-y-6">
             <VehicleCreateForm onCreate={(vehicle) => runAction(() => api("/api/admin/vehicles", { method: "POST", body: vehicle }))} />
@@ -147,12 +198,12 @@ export default function Admin() {
             {data.vehicles.length === 0 && <EmptyPanel title="No vehicles have been added" detail="Add verified inventory above. Listings remain drafts unless you publish them." />}
           </section>
         )}
-        {!loading && activeTab === "enquiries" && <EnquiryTable items={data.enquiries} onStatus={(id, status) => updateStatus(`/api/admin/enquiries/${id}`, status)} />}
-        {!loading && activeTab === "bookings" && <BookingTable items={data.bookings} onStatus={(id, status) => updateStatus(`/api/admin/bookings/${id}`, status)} />}
-        {!loading && activeTab === "quotes" && <QuoteTable items={data.quotes} onStatus={(id, status) => updateStatus(`/api/admin/quotes/${id}`, status)} />}
+        {!loading && activeTab === "enquiries" && <EnquiryTable items={data.enquiries} pagination={data.pagination.enquiries} onPageChange={(page) => changePage("enquiries", page)} onPageSizeChange={(pageSize) => changePageSize("enquiries", pageSize)} onStatus={(id, status) => updateStatus(`/api/admin/enquiries/${id}`, status)} />}
+        {!loading && activeTab === "bookings" && <BookingTable items={data.bookings} pagination={data.pagination.bookings} onPageChange={(page) => changePage("bookings", page)} onPageSizeChange={(pageSize) => changePageSize("bookings", pageSize)} onStatus={(id, status) => updateStatus(`/api/admin/bookings/${id}`, status)} />}
+        {!loading && activeTab === "quotes" && <QuoteTable items={data.quotes} pagination={data.pagination.quotes} onPageChange={(page) => changePage("quotes", page)} onPageSizeChange={(pageSize) => changePageSize("quotes", pageSize)} onStatus={(id, status) => updateStatus(`/api/admin/quotes/${id}`, status)} />}
         {!loading && activeTab === "options" && <OptionManager items={data.options} onChange={runAction} />}
         {!loading && activeTab === "content" && <ContentManager items={data.content} onChange={runAction} />}
-        {!loading && activeTab === "users" && <UserManager items={data.users} canEdit={canEditUsers} currentUserId={user?.id ?? ""} onChange={runAction} />}
+        {!loading && activeTab === "users" && <UserManager items={data.users} pagination={data.pagination.users} onPageChange={(page) => changePage("users", page)} onPageSizeChange={(pageSize) => changePageSize("users", pageSize)} canEdit={canEditUsers} currentUserId={user?.id ?? ""} onChange={runAction} />}
       </main>
       <Footer />
     </div>
@@ -363,42 +414,56 @@ function VehicleEditor({ vehicle, onSave, onUpload, onDeleteImage }: {
   );
 }
 
-function EnquiryTable({ items, onStatus }: { items: Enquiry[]; onStatus: (id: string, status: string) => void }) {
+interface PaginatedListProps {
+  pagination: AdminPagination;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
+}
+
+function EnquiryTable({ items, pagination, onPageChange, onPageSizeChange, onStatus }: PaginatedListProps & { items: Enquiry[]; onStatus: (id: string, status: string) => void }) {
   return <section className="space-y-4">{items.length === 0 && <EmptyPanel title="No enquiries received" detail="New customer contact requests will appear here." />}{items.map((item) => (
     <Card key={item.id}><CardContent className="grid gap-4 p-5 md:grid-cols-[1fr_auto]">
       <div><h2 className="font-bold">{item.subject}</h2><p className="mt-1 text-sm text-muted-foreground">{item.name} · {item.email} · {item.phone} · {new Date(item.createdAt).toLocaleString()}</p><p className="mt-3 whitespace-pre-wrap text-sm">{item.message}</p></div>
       <StatusSelect value={item.status} options={["new", "in_progress", "resolved", "closed"]} onChange={(status) => onStatus(item.id, status)} />
     </CardContent></Card>
-  ))}</section>;
+  ))}<AdminPaginationControls pagination={pagination} onPageChange={onPageChange} onPageSizeChange={onPageSizeChange} /></section>;
 }
 
-function BookingTable({ items, onStatus }: { items: Booking[]; onStatus: (id: string, status: string) => void }) {
+function BookingTable({ items, pagination, onPageChange, onPageSizeChange, onStatus }: PaginatedListProps & { items: Booking[]; onStatus: (id: string, status: string) => void }) {
   return <section className="space-y-4">{items.length === 0 && <EmptyPanel title="No rental requests received" detail="New customer booking requests will appear here." />}{items.map((item) => (
     <Card key={item.id}><CardContent className="grid gap-4 p-5 md:grid-cols-[1fr_auto]">
       <div><h2 className="font-bold">{item.vehicleTitle}</h2><p className="mt-1 text-sm text-muted-foreground">{item.customerName} · {item.email} · {item.phone}</p><p className="mt-2 text-sm">{item.startDate} to {item.endDate} · estimated {new Intl.NumberFormat("en-KE", { style: "currency", currency: item.currency, maximumFractionDigits: 0 }).format(item.total)}</p>{item.notes && <p className="mt-2 text-sm text-muted-foreground">{item.notes}</p>}</div>
       <StatusSelect value={item.status} options={["pending", "confirmed", "rejected", "cancelled", "completed"]} onChange={(status) => onStatus(item.id, status)} />
     </CardContent></Card>
-  ))}</section>;
+  ))}<AdminPaginationControls pagination={pagination} onPageChange={onPageChange} onPageSizeChange={onPageSizeChange} /></section>;
 }
 
-function QuoteTable({ items, onStatus }: { items: QuoteRequest[]; onStatus: (id: string, status: string) => void }) {
+function QuoteTable({ items, pagination, onPageChange, onPageSizeChange, onStatus }: PaginatedListProps & { items: QuoteRequest[]; onStatus: (id: string, status: string) => void }) {
   return <section className="space-y-4">{items.length === 0 && <EmptyPanel title="No quotation requests" detail="Customer quote requests will appear here." />}{items.map((item) => (
     <Card key={item.id}><CardContent className="grid gap-4 p-5 md:grid-cols-[1fr_auto]">
       <div><h2 className="font-bold">{item.vehicleTitle}</h2><p className="mt-1 text-sm text-muted-foreground">{item.name} · {item.email} · {item.phone}</p>{item.message && <p className="mt-2 text-sm">{item.message}</p>}<p className="mt-2 text-xs text-muted-foreground">{new Date(item.createdAt).toLocaleString()}</p></div>
       <StatusSelect value={item.status} options={["new", "in_progress", "quoted", "accepted", "declined", "closed"]} onChange={(status) => onStatus(item.id, status)} />
     </CardContent></Card>
-  ))}</section>;
+  ))}<AdminPaginationControls pagination={pagination} onPageChange={onPageChange} onPageSizeChange={onPageSizeChange} /></section>;
 }
 
 function OptionManager({ items, onChange }: { items: ConfigurationOption[]; onChange: (action: () => Promise<unknown>) => Promise<boolean> }) {
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    void onChange(() => api("/api/admin/configuration-options", {
-      method: "POST",
-      body: { groupName: form.get("groupName"), name: form.get("name"), description: form.get("description"), price: Number(form.get("price") || 0) },
-    }));
-    event.currentTarget.reset();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    setSaving(true);
+    try {
+      const saved = await onChange(() => api("/api/admin/configuration-options", {
+        method: "POST",
+        body: { groupName: form.get("groupName"), name: form.get("name"), description: form.get("description"), price: Number(form.get("price") || 0) },
+      }));
+      if (saved) formElement.reset();
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <div className="space-y-6">
@@ -408,7 +473,7 @@ function OptionManager({ items, onChange }: { items: ConfigurationOption[]; onCh
           <Field label="Option name"><Input name="name" maxLength={100} required /></Field>
           <Field label="Price (KES)"><Input name="price" type="number" min="0" step="0.01" required /></Field>
           <Field label="Description"><Input name="description" maxLength={500} /></Field>
-          <div className="md:col-span-4"><Button>Add option</Button></div>
+          <div className="md:col-span-4"><Button disabled={saving}>{saving ? "Saving…" : "Add option"}</Button></div>
         </form>
       </CardContent></Card>
       <div className="grid gap-4 md:grid-cols-2">{items.map((option) => (
@@ -463,6 +528,7 @@ function ContentManager({ items, onChange }: { items: AdminData["content"]; onCh
   const [newKey, setNewKey] = useState("");
   const [newValue, setNewValue] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [savingNew, setSavingNew] = useState(false);
   const save = (key: string, value: string) => onChange(() => api("/api/admin/content", { method: "PUT", body: { content: { [key]: value } } }));
   return (
     <div className="space-y-6">
@@ -474,16 +540,16 @@ function ContentManager({ items, onChange }: { items: AdminData["content"]; onCh
         </div>)}
         {items.length === 0 && <p className="text-sm text-muted-foreground">No website content overrides have been added.</p>}
       </CardContent></Card>
-      <Card><CardHeader><CardTitle>Add or update a content field</CardTitle></CardHeader><CardContent><form onSubmit={(event) => { event.preventDefault(); void save(newKey, newValue); setNewKey(""); setNewValue(""); }} className="grid gap-4 md:grid-cols-[1fr_2fr_auto]">
+      <Card><CardHeader><CardTitle>Add or update a content field</CardTitle></CardHeader><CardContent><form onSubmit={async (event) => { event.preventDefault(); setSavingNew(true); try { if (await save(newKey, newValue)) { setNewKey(""); setNewValue(""); } } finally { setSavingNew(false); } }} className="grid gap-4 md:grid-cols-[1fr_2fr_auto]">
         <div className="space-y-2"><Label htmlFor="content-key">Content key</Label><Input id="content-key" value={newKey} onChange={(event) => setNewKey(event.target.value)} required maxLength={100} /></div>
         <div className="space-y-2"><Label htmlFor="content-value">Content</Label><Textarea id="content-value" value={newValue} onChange={(event) => setNewValue(event.target.value)} maxLength={10000} required /></div>
-        <Button className="self-end">Save content</Button>
+        <Button className="self-end" disabled={savingNew}>{savingNew ? "Saving…" : "Save content"}</Button>
       </form></CardContent></Card>
     </div>
   );
 }
 
-function UserManager({ items, canEdit, currentUserId, onChange }: { items: UserRecord[]; canEdit: boolean; currentUserId: string; onChange: (action: () => Promise<unknown>) => Promise<boolean> }) {
+function UserManager({ items, pagination, onPageChange, onPageSizeChange, canEdit, currentUserId, onChange }: PaginatedListProps & { items: UserRecord[]; canEdit: boolean; currentUserId: string; onChange: (action: () => Promise<unknown>) => Promise<boolean> }) {
   return (
     <section className="space-y-4">
       {!canEdit && <p className="rounded-lg bg-secondary p-4 text-sm text-muted-foreground">Your staff role can view users but cannot change roles or account access.</p>}
@@ -499,7 +565,33 @@ function UserManager({ items, canEdit, currentUserId, onChange }: { items: UserR
         ) : <span className="rounded-full bg-secondary px-3 py-1 text-sm capitalize">{item.role}{item.isActive ? "" : " · inactive"}</span>}
       </CardContent></Card>)}
       {items.length === 0 && <EmptyPanel title="No customer accounts" detail="Registered customer accounts will appear here." />}
+      <AdminPaginationControls pagination={pagination} onPageChange={onPageChange} onPageSizeChange={onPageSizeChange} />
     </section>
+  );
+}
+
+function AdminPaginationControls({ pagination, onPageChange, onPageSizeChange }: PaginatedListProps) {
+  const firstItem = pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1;
+  const lastItem = Math.min(pagination.page * pagination.pageSize, pagination.total);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        Showing {firstItem}–{lastItem} of {pagination.total} · Page {pagination.pages === 0 ? 0 : pagination.page} of {pagination.pages}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Label htmlFor={`page-size-${pagination.pageSize}-${pagination.total}`} className="text-sm text-muted-foreground">Rows per page</Label>
+        <select
+          id={`page-size-${pagination.pageSize}-${pagination.total}`}
+          value={pagination.pageSize}
+          onChange={(event) => onPageSizeChange(Number(event.target.value))}
+          className="h-10 rounded-md border bg-background px-3 text-sm"
+        >
+          {[10, 25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+        </select>
+        <Button type="button" variant="outline" size="sm" disabled={pagination.page <= 1} onClick={() => onPageChange(pagination.page - 1)}>Previous</Button>
+        <Button type="button" variant="outline" size="sm" disabled={pagination.page >= pagination.pages} onClick={() => onPageChange(pagination.page + 1)}>Next</Button>
+      </div>
+    </div>
   );
 }
 

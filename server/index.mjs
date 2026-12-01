@@ -21,6 +21,10 @@ const serverDirectory = fileURLToPath(new URL(".", import.meta.url));
 loadLocalEnv();
 const maxJsonBytes = 1024 * 1024;
 const maxImageBytes = 5 * 1024 * 1024;
+const smtpConnectionTimeoutMs = 10_000;
+const smtpGreetingTimeoutMs = 10_000;
+const smtpSocketTimeoutMs = 15_000;
+const smtpSendTimeoutMs = 30_000;
 const imageTypes = new Map([
   ["image/jpeg", { extension: ".jpg", signature: (buffer) => buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff }],
   ["image/png", { extension: ".png", signature: (buffer) => buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) }],
@@ -332,13 +336,30 @@ async function deliverNotification(notification) {
     port,
     secure: process.env.SMTP_SECURE === "true",
     auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+    connectionTimeout: smtpConnectionTimeoutMs,
+    greetingTimeout: smtpGreetingTimeoutMs,
+    socketTimeout: smtpSocketTimeoutMs,
   });
-  await transport.sendMail({
-    from: process.env.SMTP_FROM,
-    to: notification.recipient,
-    subject: notification.title,
-    text: notification.message,
-  });
+  let timeout;
+  try {
+    await Promise.race([
+      transport.sendMail({
+        from: process.env.SMTP_FROM,
+        to: notification.recipient,
+        subject: notification.title,
+        text: notification.message,
+      }),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => {
+          transport.close();
+          reject(new Error("SMTP delivery exceeded the 30 second deadline."));
+        }, smtpSendTimeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+    transport.close();
+  }
   return "sent";
 }
 
@@ -452,6 +473,30 @@ async function readMultipart(request) {
 function parseStatus(input, allowed, field = "Status") {
   if (!allowed.includes(input)) throw new HttpError(400, `${field} is invalid.`);
   return input;
+}
+
+function parseAdminPagination(searchParams) {
+  const page = Number(searchParams.get("page") ?? 1);
+  const pageSize = Number(searchParams.get("limit") ?? 25);
+  if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) {
+    throw new HttpError(400, "Page must be a positive integer no greater than 1000000.");
+  }
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    throw new HttpError(400, "Page size must be an integer between 1 and 100.");
+  }
+  return { page, pageSize };
+}
+
+function adminPagination(total, requested) {
+  const pages = Math.ceil(total / requested.pageSize);
+  const page = Math.min(requested.page, Math.max(pages, 1));
+  return {
+    page,
+    pageSize: requested.pageSize,
+    total,
+    pages,
+    offset: (page - 1) * requested.pageSize,
+  };
 }
 
 function formatEnquiry(row) {
@@ -645,7 +690,7 @@ export function createAppServer({
           recipient: account.email,
           userId: account.id,
           title: "Reset your Jolu Automobile password",
-          message: `Use this link within 30 minutes to reset your password: ${origin}/reset-password?token=${encodeURIComponent(token)}`,
+          message: `Use this link within 30 minutes to reset your password: ${origin}/password-reset?token=${encodeURIComponent(token)}`,
         });
         if (emailStatus !== "sent") {
           database.prepare("DELETE FROM password_resets WHERE user_id = ?").run(account.id);
@@ -1031,13 +1076,19 @@ export function createAppServer({
     }
 
     if (pathname === "/api/admin/enquiries" && method === "GET") {
+      const requestedPage = parseAdminPagination(searchParams);
       const status = searchParams.get("status");
-      const rows = status
-        ? database.prepare("SELECT * FROM enquiries WHERE status = ? ORDER BY created_at DESC LIMIT 200").all(
-          parseStatus(status, ["new", "in_progress", "resolved", "closed"]),
-        )
-        : database.prepare("SELECT * FROM enquiries ORDER BY created_at DESC LIMIT 200").all();
-      return sendJson(response, 200, { items: rows.map(formatEnquiry) });
+      const filterStatus = status ? parseStatus(status, ["new", "in_progress", "resolved", "closed"]) : null;
+      const whereClause = filterStatus ? "WHERE status = ?" : "";
+      const filterValues = filterStatus ? [filterStatus] : [];
+      const total = database.prepare(`SELECT COUNT(*) AS count FROM enquiries ${whereClause}`).get(...filterValues).count;
+      const pagination = adminPagination(total, requestedPage);
+      const rows = database.prepare(`
+        SELECT * FROM enquiries ${whereClause}
+        ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
+      `).all(...filterValues, pagination.pageSize, pagination.offset);
+      const { offset, ...pageInfo } = pagination;
+      return sendJson(response, 200, { items: rows.map(formatEnquiry), pagination: pageInfo });
     }
 
     const enquiryMatch = pathname.match(/^\/api\/admin\/enquiries\/([0-9a-f-]{36})$/i);
@@ -1052,32 +1103,62 @@ export function createAppServer({
     }
 
     if (pathname === "/api/admin/bookings" && method === "GET") {
+      const requestedPage = parseAdminPagination(searchParams);
+      const total = database.prepare("SELECT COUNT(*) AS count FROM rental_bookings").get().count;
+      const pagination = adminPagination(total, requestedPage);
       const rows = database.prepare(`
         SELECT rental_bookings.*, vehicles.title AS vehicle_title FROM rental_bookings
         JOIN vehicles ON vehicles.id = rental_bookings.vehicle_id
-        ORDER BY rental_bookings.created_at DESC LIMIT 200
-      `).all();
-      return sendJson(response, 200, { items: rows.map(formatBooking) });
+        ORDER BY rental_bookings.created_at DESC, rental_bookings.id DESC LIMIT ? OFFSET ?
+      `).all(pagination.pageSize, pagination.offset);
+      const { offset, ...pageInfo } = pagination;
+      return sendJson(response, 200, { items: rows.map(formatBooking), pagination: pageInfo });
     }
 
     const bookingMatch = pathname.match(/^\/api\/admin\/bookings\/([0-9a-f-]{36})$/i);
     if (bookingMatch && method === "PATCH") {
       const body = await readJson(request);
       const status = parseStatus(body.status, ["pending", "confirmed", "rejected", "cancelled", "completed"]);
-      const result = database.prepare("UPDATE rental_bookings SET status = ?, updated_at = ? WHERE id = ?")
-        .run(status, now(), bookingMatch[1]);
-      if (!result.changes) throw new HttpError(404, "Booking not found.");
-      audit(database, actor.id, "booking.status", "booking", bookingMatch[1], { status });
+      const booking = database.prepare("SELECT vehicle_id, start_date, end_date FROM rental_bookings WHERE id = ?")
+        .get(bookingMatch[1]);
+      if (!booking) throw new HttpError(404, "Booking not found.");
+      if (status === "confirmed") {
+        database.exec("BEGIN IMMEDIATE");
+        try {
+          const overlap = database.prepare(`
+            SELECT 1 FROM rental_bookings
+            WHERE vehicle_id = ? AND id <> ? AND status IN ('pending', 'confirmed')
+              AND start_date < ? AND end_date > ?
+            LIMIT 1
+          `).get(booking.vehicle_id, bookingMatch[1], booking.end_date, booking.start_date);
+          if (overlap) throw new HttpError(409, "This vehicle already has an overlapping pending or confirmed booking.");
+          database.prepare("UPDATE rental_bookings SET status = ?, updated_at = ? WHERE id = ?")
+            .run(status, now(), bookingMatch[1]);
+          audit(database, actor.id, "booking.status", "booking", bookingMatch[1], { status });
+          database.exec("COMMIT");
+        } catch (error) {
+          database.exec("ROLLBACK");
+          throw error;
+        }
+      } else {
+        database.prepare("UPDATE rental_bookings SET status = ?, updated_at = ? WHERE id = ?")
+          .run(status, now(), bookingMatch[1]);
+        audit(database, actor.id, "booking.status", "booking", bookingMatch[1], { status });
+      }
       return sendJson(response, 200, { id: bookingMatch[1], status });
     }
 
     if (pathname === "/api/admin/quotes" && method === "GET") {
+      const requestedPage = parseAdminPagination(searchParams);
+      const total = database.prepare("SELECT COUNT(*) AS count FROM quote_requests").get().count;
+      const pagination = adminPagination(total, requestedPage);
       const rows = database.prepare(`
         SELECT quote_requests.*, vehicles.title AS vehicle_title FROM quote_requests
         JOIN vehicles ON vehicles.id = quote_requests.vehicle_id
-        ORDER BY quote_requests.created_at DESC LIMIT 200
-      `).all();
-      return sendJson(response, 200, { items: rows.map(formatQuote) });
+        ORDER BY quote_requests.created_at DESC, quote_requests.id DESC LIMIT ? OFFSET ?
+      `).all(pagination.pageSize, pagination.offset);
+      const { offset, ...pageInfo } = pagination;
+      return sendJson(response, 200, { items: rows.map(formatQuote), pagination: pageInfo });
     }
 
     const quoteMatch = pathname.match(/^\/api\/admin\/quotes\/([0-9a-f-]{36})$/i);
@@ -1092,12 +1173,17 @@ export function createAppServer({
     }
 
     if (pathname === "/api/admin/users" && method === "GET") {
+      const requestedPage = parseAdminPagination(searchParams);
+      const total = database.prepare("SELECT COUNT(*) AS count FROM users").get().count;
+      const pagination = adminPagination(total, requestedPage);
       const items = database.prepare(`
         SELECT users.id, users.email, users.full_name AS fullName, roles.name AS role, users.is_active AS isActive,
           users.created_at AS createdAt
-        FROM users JOIN roles ON roles.id = users.role_id ORDER BY users.created_at DESC LIMIT 500
-      `).all();
-      return sendJson(response, 200, { items });
+        FROM users JOIN roles ON roles.id = users.role_id
+        ORDER BY users.created_at DESC, users.id DESC LIMIT ? OFFSET ?
+      `).all(pagination.pageSize, pagination.offset);
+      const { offset, ...pageInfo } = pagination;
+      return sendJson(response, 200, { items, pagination: pageInfo });
     }
 
     const userMatch = pathname.match(/^\/api\/admin\/users\/([0-9a-f-]{36})$/i);

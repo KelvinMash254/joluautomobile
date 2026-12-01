@@ -73,10 +73,12 @@ Administration routes require the corresponding server-side permission. The init
 | `GET` | `/api/admin/content` | `dashboard:read` | List editable website content |
 | `PUT` | `/api/admin/content` | `content:write` | Upsert website content values |
 
+Admin enquiries, bookings, quotes, and users accept `page` (default `1`, valid range `1`–`1000000`) and `limit` (default `25`, valid range `1`–`100`). Responses include `pagination: { page, pageSize, total, pages }`; an out-of-range page resolves to the last available page, or page `1` when there are no records. Enquiries retain the optional `status` filter. All four lists remain ordered newest first, with a stable ID tie-breaker.
+
 The `manager` role can manage inventory and customer requests, but cannot change user roles or account access. The `admin` role has all defined permissions. An administrator cannot change their own role or deactivate their own account through the API.
 
 ## Notifications and errors
 
-Enquiries, quotes, and booking requests are saved before notification delivery. Configure SMTP to send notifications. If delivery is unavailable, the API reports `notificationEmail: "not_configured"` or `"failed"` while keeping the request available to staff.
+Enquiries, quotes, and booking requests are saved before notification delivery. Configure SMTP to send notifications. SMTP connection, greeting, socket, and overall delivery deadlines are bounded; the overall send deadline is 30 seconds. If delivery is unavailable or times out, the API reports `notificationEmail: "not_configured"` or `"failed"` while keeping the request available to staff.
 
 Validation errors return `400`; unauthenticated requests return `401`; missing permissions return `403`; unavailable records return `404`; duplicate email or overlapping rental dates return `409`; rate limits return `429`; unsupported upload formats return `415`; oversized requests return `413`. Internal error details are logged server-side and are not returned to callers.
